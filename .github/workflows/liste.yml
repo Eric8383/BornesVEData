@@ -1,0 +1,51 @@
+name: Liste des bornes de France
+
+on:
+  schedule:
+    - cron: "17 2 * * 4"   # chaque jeudi, dans la nuit
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["outils/**", ".github/workflows/liste.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: liste
+
+jobs:
+  liste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Fabriquer la liste
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp && npm pack -s @etalab/decoupage-administratif@6 >/dev/null && mkdir -p com && tar xzf etalab-*.tgz -C com)
+          export COMMUNES=$(find /tmp/com -name communes.json | head -1) ASSETS=$PWD/outils/assets/
+          mkdir -p outils/assets/france
+          node --max-old-space-size=6000 outils/france.js 2>&1 | tee liste.log
+          node outils/france_reseaux.js 2>&1 | tee -a liste.log
+      - name: Contrôler avant de publier
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ASSETS=$PWD/outils/assets/
+          node outils/controle.js
+          node outils/publier.js version.json publier
+      - name: Publier
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global user.name "Liste des bornes"; git config --global user.email ci@users.noreply.github.com
+          URL="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          # La liste elle-même va seule sur la branche « liste », sans historique : le dépôt ne grossit pas chaque semaine.
+          (cd publier && ls -la && git init -q && git add -A && git commit -qm "Liste du $(date -u +%F)" && git push -qf "$URL" HEAD:liste)
+          cp publier/version.json version.json
+          git add version.json && (git diff --cached --quiet || (git commit -qm "Liste du $(date -u +%F)" && git push -q "$URL" HEAD:main))
