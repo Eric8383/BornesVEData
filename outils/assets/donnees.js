@@ -80,6 +80,10 @@
     });
     return l.map(function (z) { var a = autour(z.s, z.o, km), c = autour(z.n, z.e, km); return { s: a.s, o: a.o, n: c.n, e: c.e }; });
   }
+  /* Réseaux ouverts à tous qui déclarent pourtant presque toutes leurs bornes « Accès réservé » (28/12/2026 : Electra 393 sur 397,
+     Ionity 172 sur 189, Plenitude et Shell toutes) : chez eux, cette mention ne veut rien dire. Même liste dans Bornes.kt. */
+  var OUVERTS = /^(electra|ionity|plenitude|shell recharge|fastned|modulo)( |$)/;
+  function acces(o, ac) { return /réserv/i.test(ac || "") && OUVERTS.test(net(o)) ? "Réseau ouvert à tous" : ac || ""; }
   function depuisIrve(lignes) {
     var vus = {}, g = {}, ordre = [];
     lignes.forEach(function (r, i) {
@@ -99,7 +103,7 @@
         lat: +(+r.consolidated_latitude).toFixed(5), lon: +(+r.consolidated_longitude).toFixed(5), k: km, t: l.length, f: ps.filter(function (x) { return x >= 50; }).length,
         pr: ps.filter(function (x, i) { return x && ps.indexOf(x) === i; }).sort(function (x, y) { return y - x; }).join("/"),
         x: (a("prise_type_combo_ccs") ? "C" : "") + (a("prise_type_2") ? "2" : "") + (a("prise_type_chademo") ? "H" : "") + (a("prise_type_ef") ? "E" : ""),
-        ac: un("condition_acces"), h: un("horaires").replace(/^Mo-Su 00:00-(23:5\d|24:00|00:00)$/, "24/7"), cb: cb === "" ? -1 : oui(cb) ? 1 : 0, gr: a("gratuit") ? 1 : 0, tf: un("tarification").slice(0, 160), rm: un("observations").slice(0, 200), s: "i",
+        ac: acces(o, un("condition_acces")), h: un("horaires").replace(/^Mo-Su 00:00-(23:5\d|24:00|00:00)$/, "24/7"), cb: cb === "" ? -1 : oui(cb) ? 1 : 0, gr: a("gratuit") ? 1 : 0, tf: un("tarification").slice(0, 160), rm: un("observations").slice(0, 200), s: "i",
         d: l.map(function (x) { return propre(x.id_pdc_itinerance); }).filter(Boolean) };
     });
   }
@@ -222,6 +226,6 @@
   }
   /* Autour du trajet principal (Andorre et Espagne comprises), par opposition aux stations de la route de Nice. */
   function locale(r, pts) { return r.p !== "FR" || distRoute(pts, r.lat, r.lon) <= ECART; }
-  var api = { locale: locale, CADRE: CADRE, ECART: ECART, metres: metres, net: net, reseau: reseau, casse: casse, nommer: nommer, parId: parId, commune: commune, completer: completer, boite: boite, boitesTrajet: boitesTrajet, autour: autour, depuisIrve: depuisIrve, depuisOsm: depuisOsm, reunir: reunir, distRoute: distRoute, maj: maj, DIRECT: DIRECT, dispo: dispo, compte: compte, pages: pages, STA: STA };
+  var api = { locale: locale, acces: acces, CADRE: CADRE, ECART: ECART, metres: metres, net: net, reseau: reseau, casse: casse, nommer: nommer, parId: parId, commune: commune, completer: completer, boite: boite, boitesTrajet: boitesTrajet, autour: autour, depuisIrve: depuisIrve, depuisOsm: depuisOsm, reunir: reunir, distRoute: distRoute, maj: maj, DIRECT: DIRECT, dispo: dispo, compte: compte, pages: pages, STA: STA };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else racine.Donnees = api;
 })(this);

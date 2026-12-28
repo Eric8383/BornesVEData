@@ -21,3 +21,7 @@ A.ok(F.leLong([[42.53, 2.83], [43.6, 3.88], [43.7, 7.26]].flatMap((p, i, l) => i
 const V = JSON.parse(fs.readFileSync(D + "france/villes.json", "utf8")), ville = (nom, dep) => V.find(v => v[0] === nom && v[1] === dep);
 A.ok(V.length > 9000); [["Paris", "75", 48.86, 2.34], ["Lyon", "69", 45.76, 4.84], ["Marseille", "13", 43.3, 5.4], ["Saint-Denis", "93", 48.93, 2.36], ["Perpignan", "66", 42.69, 2.89], ["Saint-Maximin-la-Sainte-Baume", "83", 43.45, 5.86]].forEach(q => { const v = ville(q[0], q[1]); A.ok(v && Math.abs(v[2] - q[2]) < .06 && Math.abs(v[3] - q[3]) < .06, q + " " + v); });
 console.log("france : OK,", J.n, "stations,", fic.length, "carrés,", V.length, "villes,", inconnues, "de puissance inconnue");
+// Un grand réseau presque entièrement « Accès réservé » est sans doute ouvert à tous : à regarder, puis à ajouter à OUVERTS dans donnees.js.
+const par = {}; fic.forEach(f => JSON.parse(fs.readFileSync(D + "france/" + f, "utf8")).forEach(r => { const x = par[r.o || "?"] = par[r.o || "?"] || [0, 0]; x[1]++; if (/réserv/i.test(r.ac || "")) x[0]++; }));
+console.log("RÉSERVÉES", Object.values(par).reduce((a, x) => a + x[0], 0), "dont réseaux presque entiers :", Object.entries(par).filter(x => x[1][1] >= 60 && x[1][0] > x[1][1] * .8).map(x => x[0] + " " + x[1].join("/")).join(", ") || "aucun");
+["Electra", "Ionity"].forEach(o => A.ok(par[o] && par[o][0] === 0, o + " dite réservée"));
