@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd /tmp && npm pack -s @etalab/decoupage-administratif@6 >/dev/null && mkdir -p com && tar xzf etalab-*.tgz -C com)
-          export COMMUNES=$(find /tmp/com -name communes.json | head -1) ASSETS=$PWD/outils/assets/
+          export COMMUNES=$(find /tmp/com -name communes.json | head -1) ASSETS=$PWD/outils/assets/ NOYAU=$PWD/noyau.json
           mkdir -p outils/assets/france
           node --max-old-space-size=6000 outils/france.js 2>&1 | tee liste.log
           node outils/france_reseaux.js 2>&1 | tee -a liste.log
@@ -39,6 +39,7 @@ jobs:
           export ASSETS=$PWD/outils/assets/
           node outils/controle.js
           node outils/publier.js version.json publier
+          cp noyau.json publier/noyau.json
       - name: Publier
         shell: bash
         run: |

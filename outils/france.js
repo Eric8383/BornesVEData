@@ -1,7 +1,9 @@
 // Fabrique app/src/main/assets/france/ : toutes les stations de la base nationale IRVE, découpées en carrés d'un demi-degré.
 //   france/index.json : { date, pas, n, z:{clé:[n, ≥22, ≥50, ≥100, ≥150, ≥200, ≥250, ≥300, ≥400, lat, lon]}, ops:[[réseau, stations, kW max]] } (compte toutes les stations, celles de bornes.json comprises)
 //   france/villes.json : [[ville, département, lat, lon, stations]]
-//   france/<clé>.json : stations du carré absentes de bornes.json (même forme)
+//   france/<clé>.json : stations du carré absentes de bornes.json (même forme ; c : code postal s'il n'est pas dans l'adresse ;
+//   ax : adresse absente de la base, remplacée par la plus proche connue, à ax mètres)
+//   NOYAU=<fichier> : stations françaises de bornes.json complétées par la base nationale (adresse, ville, points de charge…)
 const fs = require("fs"), path = require("path"), { Readable } = require("stream");
 const A = process.env.ASSETS || path.join(__dirname, "../app/src/main/assets/"), D = require(A + "donnees.js"), S = process.env.SORTIE || A + "france/", PAS = 0.5, SEUILS = [0, 22, 50, 100, 150, 200, 250, 300, 400];
 const URLS = ["https://www.data.gouv.fr/api/1/datasets/r/4ca78c71-4ea4-475d-bd3a-d4aef88f7bf8", "https://proxy.transport.data.gouv.fr/resource/consolidation-nationale-irve-statique", D.STA + "csv/"];
@@ -34,7 +36,7 @@ async function lignes(url) {
   const ded = {}; L.forEach(r => ded[r.deduplication_status] = (ded[r.deduplication_status] || 0) + 1); console.log("DOUBLONS", JSON.stringify(ded));
   // Commune officielle d'après le code INSEE (paquet @etalab/decoupage-administratif, dossier donné par COMMUNES)
   const nv = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\bst\b/g, "saint").replace(/\bste\b/g, "sainte").trim();
-  const com = {}, noms = {}, post = {}; try { JSON.parse(fs.readFileSync(process.env.COMMUNES, "utf8")).forEach(c => { if (!com[c.code] || c.type === "commune-actuelle") com[c.code] = c.nom; if (c.type === "commune-actuelle") { (noms[nv(c.nom)] = noms[nv(c.nom)] || []).push([c.code, c.nom]); (c.codesPostaux || []).forEach(x => (post[x] = post[x] || []).push([c.code, c.nom])); } }); } catch (e) { console.log("Communes illisibles :", e.message); }
+  const com = {}, noms = {}, post = {}, cpDe = {}; try { JSON.parse(fs.readFileSync(process.env.COMMUNES, "utf8")).forEach(c => { if (!com[c.code] || c.type === "commune-actuelle") com[c.code] = c.nom; if (c.type === "commune-actuelle") { (noms[nv(c.nom)] = noms[nv(c.nom)] || []).push([c.code, c.nom]); cpDe[c.code] = c.codesPostaux || []; (c.codesPostaux || []).forEach(x => (post[x] = post[x] || []).push([c.code, c.nom])); } }); } catch (e) { console.log("Communes illisibles :", e.message); }
   const med = l => { const x = l.slice().sort((a, b) => a - b); return x[x.length >> 1]; }, milieu = {}, mD = {};
   L.forEach(r => { const i = String(r.code_insee_commune || "").trim(); if (!/^[0-9AB]{5}$/.test(i)) return; const d = i.slice(0, /^9[78]/.test(i) ? 3 : 2); (milieu[i] = milieu[i] || [[], []])[0].push(+r.consolidated_latitude); milieu[i][1].push(+r.consolidated_longitude); (mD[d] = mD[d] || [[], []])[0].push(+r.consolidated_latitude); mD[d][1].push(+r.consolidated_longitude); });
   [milieu, mD].forEach(m => Object.keys(m).forEach(k => m[k] = [med(m[k][0]), med(m[k][1])]));
@@ -42,6 +44,7 @@ async function lignes(url) {
   const cp = {}; L.forEach(r => { const k = (+r.consolidated_latitude).toFixed(5) + "," + (+r.consolidated_longitude).toFixed(5), i = String(r.code_insee_commune || "").trim(); if (i && !cp[k]) cp[k] = i; });
   const irve = D.depuisIrve(L); console.log("STATIONS avant regroupement", irve.length);
   /* Ville : celle de l'adresse si c'est une vraie commune ; sinon le code officiel, s'il colle avec la position (certains réseaux y mettent le code postal) ; sinon le code postal. */
+  const rue = r => { const v = nv(r.v); let a = " " + nv(r.a).replace(/\b\d{5}\b/g, " ").replace(/\bfrance\b/g, " ") + " "; if (v) a = a.replace(" " + v + " ", " "); return /[a-z]/.test(a); };
   let loin = 0; const garde = [], cles = Object.keys(noms).sort();
   function debut(r) { // « Font Romeu » pour Font-Romeu-Odeillo-Via : commune tout près dont le nom commence pareil
     const q = nv(r.v) + " "; if (q.length < 6) return [];
@@ -62,7 +65,10 @@ async function lignes(url) {
     if (!o && com[i] && i !== adr && milieu[i] && D.metres(milieu[i][0], milieu[i][1], r.lat, r.lon) < 12000 && !(post[i] && !noms[nv(com[i])])) o = [i, com[i]];
     if (!o && post[adr] && post[adr].length === 1) o = post[adr][0];
     if (!o && post[i] && post[i].length === 1) o = post[i][0];
-    if (o) r.v = o[1]; else if (/^[\d\W]*$/.test(r.v)) r.v = ""; r._cp = o ? o[0] : adr || i; r.rm = (r.rm || "").slice(0, 120); r.tf = (r.tf || "").slice(0, 120); garde.push(r);
+    if (o) r.v = o[1]; else if (/^[\d\W]*$/.test(r.v)) r.v = ""; r._cp = o ? o[0] : adr || i;
+    const q = o && cpDe[o[0]] || []; if (!adr && q.length) r.c = q.length === 1 ? q[0] : q.includes(i) ? i : ""; else if (adr && !rue(r)) r.c = adr;
+    if (!rue(r)) r.a = ""; // « 20230 San-Nicolao », « 2 , » : ce n'est pas une adresse
+    r.rm = (r.rm || "").slice(0, 120); r.tf = (r.tf || "").slice(0, 120); garde.push(r);
   });
   irve.length = 0; garde.forEach(r => irve.push(r)); console.log("POSITIONS FAUSSES écartées", loin);
   const noyau = JSON.parse(fs.readFileSync(A + "bornes.json", "utf8")).r.filter(r => r.p === "FR");
@@ -70,9 +76,24 @@ async function lignes(url) {
   noyau.forEach(r => { let m = null, dm = 40000; (noms[nv(r.v)] || debut(r)).forEach(x => { const c = milieu[x[0]], d = c ? D.metres(c[0], c[1], r.lat, r.lon) : 39000; if (d < dm) { dm = d; m = x; } }); if (m) { r._cp = m[0]; r._v = m[1]; } });
   const g = {}, c10 = r => Math.floor(r.lat * 10) + "|" + Math.floor(r.lon * 10);
   irve.forEach(r => (g[c10(r)] = g[c10(r)] || { n: [], i: [] }).i.push(r)); noyau.forEach(r => (g[c10(r)] = g[c10(r)] || { n: [], i: [] }).n.push(r));
-  const idN = new Set(noyau.map(r => r.id)), ptN = new Set(noyau.flatMap(r => r.d || [])), tout = [];
-  Object.values(g).forEach(x => D.reunir(x.n, x.i, []).forEach(r => { if (!idN.has(r.id) && !(r.d || []).some(p => ptN.has(p))) tout.push(r); }));
+  const idN = new Set(noyau.map(r => r.id)), ptN = new Set(noyau.flatMap(r => r.d || [])), tout = [], complet = {};
+  Object.values(g).forEach(x => D.reunir(x.n, x.i, []).forEach(r => { if (idN.has(r.id)) complet[r.id] = r; else if (!(r.d || []).some(p => ptN.has(p))) tout.push(r); }));
   const vus = new Set(idN); tout.forEach(r => { while (vus.has(r.id)) r.id += "_"; vus.add(r.id); });
+  /* Encore sans rue ou sans ville : adresse connue la plus proche (Base Adresse Nationale). Si le service ne répond pas, la liste sort quand même. */
+  const attendre = ms => new Promise(f => setTimeout(f, ms)), bilan = { rue: 0, ville: 0, rien: 0, erreurs: 0 };
+  for (const r of Object.values(complet).concat(tout)) {
+    if (r.a && r.v || bilan.erreurs > 15) continue;
+    try {
+      const x = await fetch("https://data.geopf.fr/geocodage/reverse?limit=1&lon=" + r.lon + "&lat=" + r.lat, { signal: AbortSignal.timeout(15000) }); if (!x.ok) throw new Error("HTTP " + x.status);
+      const f = (((await x.json()).features || [])[0] || {}).properties; if (!f || !(f.distance < 3000)) { bilan.rien++; continue; }
+      if (!r.v && f.city) { r.v = f.city; r._cp = r._cp || f.citycode; bilan.ville++; }
+      if (!r.a && f.name) { r.a = f.name; r.ax = Math.max(1, Math.round(f.distance)); bilan.rue++; }
+      if (!/\b\d{5}\b/.test(r.a || "") && f.postcode && nv(f.city) === nv(r.v)) r.c = f.postcode;
+    } catch (e) { bilan.erreurs++; console.log("ADRESSE", r.id, e.message); await attendre(1000); }
+    await attendre(60);
+  }
+  console.log("ADRESSES", JSON.stringify(bilan), "noyau sans rue", noyau.filter(r => !(complet[r.id] || {}).a).length, "autres sans rue", tout.filter(r => !r.a).length);
+  if (process.env.NOYAU) { const l = {}; noyau.forEach(r => { const c = complet[r.id]; if (c) { const o = {}; ["a", "v", "c", "ax", "d", "ac", "h", "tf", "rm", "pr", "x", "cb", "gr", "t", "k"].forEach(k => { if (c[k] != null && c[k] !== "" && !(Array.isArray(c[k]) && !c[k].length)) o[k] = c[k]; }); l[r.id] = o; } }); fs.writeFileSync(process.env.NOYAU, JSON.stringify(l)); }
   fs.rmSync(S, { recursive: true, force: true }); fs.mkdirSync(S, { recursive: true });
   const z = {}, ops = {}, villes = {}, fic = {};
   noyau.concat(tout).forEach(r => {

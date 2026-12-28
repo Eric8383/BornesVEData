@@ -126,7 +126,7 @@
 
   /* ---- Réunion : une seule fiche par station ---- */
   function completer(g, r) { // g gardée, r apporte ce qui manque
-    ["a", "v", "ac", "h", "tf", "rm", "pr", "o"].forEach(function (c) { if (!g[c]) g[c] = r[c]; });
+    ["a", "v", "c", "ac", "h", "tf", "rm", "pr", "o"].forEach(function (c) { if (!g[c] && r[c]) g[c] = r[c]; });
     if (g.cb === -1) g.cb = r.cb; if (!g.k) g.k = r.k; if (!g.gr && !g.tf) g.gr = r.gr;
     (r.x || "").split("").forEach(function (c) { if ((g.x || "").indexOf(c) < 0) g.x = (g.x || "") + c; });
     if (r.d && r.d.length) g.d = (g.d || []).concat(r.d.filter(function (x) { return (g.d || []).indexOf(x) < 0; }));
